@@ -811,16 +811,16 @@ void LibretroHost::RegisterCoreOptions()
 			"enabled"},
 		// memory cards
 		{"pcsx2_memcard_slot1_enable", "Slot 1 Enabled", nullptr,
-			"Enable the Slot 1 PS2 memory card. Changes take effect after restarting the core or content.",
+			"Enable the Slot 1 PS2 memory card. Changes apply immediately while content is running.",
 			nullptr, "memory_cards", {{"enabled", nullptr}, {"disabled", nullptr}, {nullptr, nullptr}}, "enabled"},
 		{"pcsx2_memcard_slot2_enable", "Slot 2 Enabled", nullptr,
-			"Enable the Slot 2 PS2 memory card. Changes take effect after restarting the core or content.",
+			"Enable the Slot 2 PS2 memory card. Changes apply immediately while content is running.",
 			nullptr, "memory_cards", {{"enabled", nullptr}, {"disabled", nullptr}, {nullptr, nullptr}}, "enabled"},
 		{"pcsx2_memcard_slot1_file", "Slot 1 Card", nullptr,
-			"Select an existing .ps2 card from <system>/pcsx2/memcards. Changes take effect after restarting the core or content.",
+			"Select an existing .ps2 card from <system>/pcsx2/memcards. Changes apply immediately while content is running.",
 			nullptr, "memory_cards", {{nullptr, nullptr}}, "Mcd001.ps2"},
 		{"pcsx2_memcard_slot2_file", "Slot 2 Card", nullptr,
-			"Select an existing .ps2 card from <system>/pcsx2/memcards. Changes take effect after restarting the core or content.",
+			"Select an existing .ps2 card from <system>/pcsx2/memcards. Changes apply immediately while content is running.",
 			nullptr, "memory_cards", {{nullptr, nullptr}}, "Mcd002.ps2"},
 		{nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, {{nullptr, nullptr}}, nullptr},
 	};
@@ -1149,18 +1149,6 @@ void LibretroHost::ReadCoreOptions(bool startup)
 		if (std::strcmp(bios, "auto") != 0)
 			s_settings_interface.SetStringValue("Filenames", "BIOS", bios);
 
-		s_settings_interface.SetBoolValue("MemoryCards", "Slot1_Enable",
-			std::strcmp(get_option("pcsx2_memcard_slot1_enable", "enabled"), "enabled") == 0);
-		s_settings_interface.SetBoolValue("MemoryCards", "Slot2_Enable",
-			std::strcmp(get_option("pcsx2_memcard_slot2_enable", "enabled"), "enabled") == 0);
-		if (!s_memcard_names.empty())
-		{
-			s_settings_interface.SetStringValue("MemoryCards", "Slot1_Filename",
-				get_option("pcsx2_memcard_slot1_file", "Mcd001.ps2"));
-			s_settings_interface.SetStringValue("MemoryCards", "Slot2_Filename",
-				get_option("pcsx2_memcard_slot2_file", "Mcd002.ps2"));
-		}
-
 		s_settings_interface.SetBoolValue("EmuCore", "EnableFastBoot",
 			std::strcmp(get_option("pcsx2_fast_boot", "enabled"), "enabled") == 0);
 
@@ -1185,6 +1173,22 @@ void LibretroHost::ReadCoreOptions(bool startup)
 		if (!(ee && iop && vu0 && vu1))
 			Console.WriteLnFmt("Recompiler state via core options: EE={} IOP={} VU0={} VU1={} (off = interpreter).",
 				ee, iop, vu0, vu1);
+	}
+
+	// Memory Card options are read at startup and whenever RetroArch reports a
+	// Core Option change. Keep all four values in the same settings layer before
+	// the caller's single VMManager::ApplySettings() so PCSX2 can perform its
+	// native change detection and eject/reopen path.
+	s_settings_interface.SetBoolValue("MemoryCards", "Slot1_Enable",
+		std::strcmp(get_option("pcsx2_memcard_slot1_enable", "enabled"), "enabled") == 0);
+	s_settings_interface.SetBoolValue("MemoryCards", "Slot2_Enable",
+		std::strcmp(get_option("pcsx2_memcard_slot2_enable", "enabled"), "enabled") == 0);
+	if (!s_memcard_names.empty())
+	{
+		s_settings_interface.SetStringValue("MemoryCards", "Slot1_Filename",
+			get_option("pcsx2_memcard_slot1_file", "Mcd001.ps2"));
+		s_settings_interface.SetStringValue("MemoryCards", "Slot2_Filename",
+			get_option("pcsx2_memcard_slot2_file", "Mcd002.ps2"));
 	}
 }
 
