@@ -1183,12 +1183,27 @@ void LibretroHost::ReadCoreOptions(bool startup)
 		std::strcmp(get_option("pcsx2_memcard_slot1_enable", "enabled"), "enabled") == 0);
 	s_settings_interface.SetBoolValue("MemoryCards", "Slot2_Enable",
 		std::strcmp(get_option("pcsx2_memcard_slot2_enable", "enabled"), "enabled") == 0);
-	if (!s_memcard_names.empty())
+	if (startup)
 	{
-		s_settings_interface.SetStringValue("MemoryCards", "Slot1_Filename",
-			get_option("pcsx2_memcard_slot1_file", "Mcd001.ps2"));
-		s_settings_interface.SetStringValue("MemoryCards", "Slot2_Filename",
-			get_option("pcsx2_memcard_slot2_file", "Mcd002.ps2"));
+		// The discovered list controls which selectors are registered, not
+		// whether RetroArch has a current value for those selectors.
+		if (!s_memcard_names.empty())
+		{
+			s_settings_interface.SetStringValue("MemoryCards", "Slot1_Filename",
+				get_option("pcsx2_memcard_slot1_file", "Mcd001.ps2"));
+			s_settings_interface.SetStringValue("MemoryCards", "Slot2_Filename",
+				get_option("pcsx2_memcard_slot2_file", "Mcd002.ps2"));
+		}
+	}
+	else
+	{
+		// Runtime reads must not be gated by the registration-time candidate
+		// list. Query both keys every time and leave the existing setting alone
+		// if the frontend does not expose one of them.
+		if (const char* filename = get_option("pcsx2_memcard_slot1_file", nullptr))
+			s_settings_interface.SetStringValue("MemoryCards", "Slot1_Filename", filename);
+		if (const char* filename = get_option("pcsx2_memcard_slot2_file", nullptr))
+			s_settings_interface.SetStringValue("MemoryCards", "Slot2_Filename", filename);
 	}
 }
 
