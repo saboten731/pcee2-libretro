@@ -80,6 +80,7 @@
 #endif
 #include "pcsx2/MTGS.h"
 #include "pcsx2/MTVU.h"
+#include "pcsx2/PerformanceMetrics.h"
 #include "pcsx2/MemoryTypes.h"
 #include "pcsx2/SIO/Pad/Pad.h"
 #include "pcsx2/SaveState.h"
@@ -3708,6 +3709,8 @@ static void SyncReadbackGeometry(u32 width, u32 height)
 
 void retro_run(void)
 {
+	using DiagClock = std::chrono::steady_clock;
+	const auto diag_begin = DiagClock::now();
 	// apply core option changes on the fly
 	bool options_updated = false;
 	if (s_environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &options_updated) && options_updated &&
@@ -3864,10 +3867,12 @@ void retro_run(void)
 	// call only repeats the last image and the audio catches up; the speed is
 	// then held by the audio playing, as the block would have held it. Not
 	// while fast-forwarding, where a full buffer is the point.
+	const auto diag_cpu_begin = DiagClock::now();
 	const bool audio_ahead = FrontendAheadOfAudio();
 
 	std::unique_lock lock(s_frame_mutex);
 	bool got_frame = false;
+	auto diag_cpu_end = DiagClock::now();
 	// Vulkan (not paraLLEl-GS, which presents from here itself) parks the GS
 	// thread on each frame it publishes until a run takes it.
 #ifdef ENABLE_VULKAN
@@ -3907,6 +3912,7 @@ void retro_run(void)
 		const u64 wanted = previous_frame ? seq - 1 : seq;
 		got_frame = s_frame_cv.wait_for(lock, std::chrono::milliseconds(200),
 			[wanted]() { return s_done_seq >= wanted || s_session_ended; });
+		diag_cpu_end = DiagClock::now();
 
 		// The CPU thread signals at its vsync, right after queueing that
 		// vsync for the GS thread, which then still has the frame to draw.
@@ -3970,7 +3976,9 @@ void retro_run(void)
 	// picture follows the block, which goes by the audio playing. The CPU
 	// thread is parked again at this point (with Frame Handover: Previous Frame
 	// it runs the next frame meanwhile; the stream is read under its lock).
+	const auto diag_gs_end = DiagClock::now();
 	OutputAudio();
+	const auto diag_audio_end = DiagClock::now();
 
 #ifdef ENABLE_VULKAN
 	if (s_hw_render == HWRender::Vulkan)
@@ -4143,6 +4151,40 @@ void retro_run(void)
 				s_frame_height ? s_frame_height : DEFAULT_HEIGHT,
 				(s_frame_width ? s_frame_width : DEFAULT_WIDTH) * sizeof(u32));
 		}
+	}
+
+	// Diagnostic-only, summarized per 60 frontend calls to avoid per-frame log I/O.
+	// Durations are wall time, not CPU usage; waits can overlap other threads.
+	const auto diag_end = DiagClock::now();
+	const auto ms = [](auto delta) { return std::chrono::duration<double, std::milli>(delta).count(); };
+	const double elapsed[] = {
+		ms(diag_cpu_begin - diag_begin), ms(diag_cpu_end - diag_cpu_begin),
+		ms(diag_gs_end - diag_cpu_end), ms(diag_audio_end - diag_gs_end),
+		ms(diag_end - diag_audio_end), ms(diag_end - diag_begin)};
+	struct TimingBatch
+	{
+		unsigned calls = 0, audio_ahead_calls = 0, timeouts = 0;
+		double sum[6] = {}, peak[6] = {};
+	};
+	static TimingBatch batch;
+	for (unsigned i = 0; i < 6; i++)
+	{
+		batch.sum[i] += elapsed[i];
+		batch.peak[i] = std::max(batch.peak[i], elapsed[i]);
+	}
+	batch.audio_ahead_calls += audio_ahead ? 1 : 0;
+	batch.timeouts += (!audio_ahead && !got_frame) ? 1 : 0;
+	if (++batch.calls >= 60)
+	{
+		// The existing frame mutex would be released by the end of retro_run anyway.
+		// Release now so logging cannot hold up the emulation thread.
+		lock.unlock();
+		Console.WriteLnFmt("[FRAME_DIAG] calls={} ahead={} timeout={} avg_ms pre={:.2f} cpu_token={:.2f} gs_wait={:.2f} audio={:.2f} video={:.2f} total={:.2f} peak_ms cpu={:.2f} gs={:.2f} audio={:.2f} video={:.2f} total={:.2f}",
+			batch.calls, batch.audio_ahead_calls, batch.timeouts, batch.sum[0]/batch.calls,
+			batch.sum[1]/batch.calls, batch.sum[2]/batch.calls, batch.sum[3]/batch.calls,
+			batch.sum[4]/batch.calls, batch.sum[5]/batch.calls, batch.peak[1],
+			batch.peak[2], batch.peak[3], batch.peak[4], batch.peak[5]);
+		batch = {};
 	}
 }
 
@@ -4423,6 +4465,15 @@ void Host::OnGameListFavoriteChanged(const std::string& path)
 
 void Host::OnPerformanceMetricsUpdated()
 {
+	// Called by the existing performance-metrics update on the GS thread;
+	// reads the same already-collected metrics as standalone PCSX2's OSD.
+	Console.WriteLnFmt("[FRAME_METRICS] frame={} vps={:.2f} internal_fps={:.2f} speed={:.1f} ee_cpu_ms={:.2f} vu_cpu_ms={:.2f} gs_cpu_ms={:.2f} gpu_ms={:.2f} gpu_usage={:.1f} frame_avg_ms={:.2f} frame_max_ms={:.2f}",
+		PerformanceMetrics::GetFrameNumber(), PerformanceMetrics::GetFPS(),
+		PerformanceMetrics::GetInternalFPS(), PerformanceMetrics::GetSpeed(),
+		PerformanceMetrics::GetCPUThreadAverageTime(), PerformanceMetrics::GetVUThreadAverageTime(),
+		PerformanceMetrics::GetGSThreadAverageTime(), PerformanceMetrics::GetGPUAverageTime(),
+		PerformanceMetrics::GetGPUUsage(), PerformanceMetrics::GetAverageFrameTime(),
+		PerformanceMetrics::GetMaximumFrameTime());
 }
 
 void Host::OnSaveStateLoading(const std::string_view filename)
