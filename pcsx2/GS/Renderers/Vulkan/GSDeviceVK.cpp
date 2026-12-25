@@ -5163,6 +5163,7 @@ bool GSDeviceVK::DoCAS(
 
 void GSDeviceVK::DestroyResources()
 {
+	m_last_tfx_pipeline = VK_NULL_HANDLE;
 	if (m_tfx_ubo_descriptor_set != VK_NULL_HANDLE)
 		FreePersistentDescriptorSet(m_tfx_ubo_descriptor_set);
 
@@ -5541,12 +5542,28 @@ VkPipeline GSDeviceVK::CreateTFXPipeline(const PipelineSelector& p)
 
 VkPipeline GSDeviceVK::GetTFXPipeline(const PipelineSelector& p)
 {
-	const auto it = m_tfx_pipelines.find(p);
-	if (it != m_tfx_pipelines.end())
-		return it->second;
+	if (GSStageDiag::accum.sampling)
+		++GSStageDiag::accum.pipeline_lookups;
+	if (m_last_tfx_pipeline != VK_NULL_HANDLE && m_last_tfx_pipeline_selector == p)
+	{
+		if (GSStageDiag::accum.sampling)
+			++GSStageDiag::accum.pipeline_hits;
+		return m_last_tfx_pipeline;
+	}
 
-	VkPipeline pipeline = CreateTFXPipeline(p);
-	m_tfx_pipelines.emplace(p, pipeline);
+	const auto it = m_tfx_pipelines.find(p);
+	VkPipeline pipeline;
+	if (it != m_tfx_pipelines.end())
+		pipeline = it->second;
+	else
+	{
+		pipeline = CreateTFXPipeline(p);
+		m_tfx_pipelines.emplace(p, pipeline);
+	}
+
+	// Only successful lookups get the fast path; failed pipelines retain map semantics.
+	m_last_tfx_pipeline_selector = p;
+	m_last_tfx_pipeline = pipeline;
 	return pipeline;
 }
 
@@ -6179,7 +6196,8 @@ bool GSDeviceVK::ApplyTFXState(bool already_execed)
 		flags |= DIRTY_FLAG_TFX_UBO;
 	}
 
-	Vulkan::DescriptorSetUpdateBuilder dsub;
+	if (GSStageDiag::accum.sampling)
+		++GSStageDiag::accum.descriptor_apply_calls;
 	if (m_current_pipeline_layout != PipelineLayout::TFX)
 	{
 		m_current_pipeline_layout = PipelineLayout::TFX;
@@ -6208,6 +6226,10 @@ bool GSDeviceVK::ApplyTFXState(bool already_execed)
 
 	if (flags & DIRTY_FLAG_TFX_TEXTURES)
 	{
+		// The builder zeroes its write array; only construct it when we actually have writes.
+		Vulkan::DescriptorSetUpdateBuilder dsub;
+		if (GSStageDiag::accum.sampling)
+			++GSStageDiag::accum.descriptor_builder_uses;
 		// Push descriptors keep the bindings we don't rewrite in command buffer state;
 		// a freshly allocated set starts empty, so on that path every binding the shader
 		// can read has to be written, not just the dirty ones. All m_tfx_textures[] slots
@@ -6287,11 +6309,11 @@ bool GSDeviceVK::ApplyTFXState(bool already_execed)
 
 		if (m_use_push_descriptors)
 		{
-			dsub.PushUpdate(cmdbuf, VK_PIPELINE_BIND_POINT_GRAPHICS, m_tfx_pipeline_layout, TFX_DESCRIPTOR_SET_TEXTURES);
+			dsub.PushUpdate(cmdbuf, VK_PIPELINE_BIND_POINT_GRAPHICS, m_tfx_pipeline_layout, TFX_DESCRIPTOR_SET_TEXTURES, false);
 		}
 		else
 		{
-			dsub.Update(m_device);
+			dsub.Update(m_device, false);
 			vkCmdBindDescriptorSets(cmdbuf, VK_PIPELINE_BIND_POINT_GRAPHICS, m_tfx_pipeline_layout,
 				TFX_DESCRIPTOR_SET_TEXTURES, 1, &ds, 0, nullptr);
 		}

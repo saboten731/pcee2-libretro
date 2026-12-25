@@ -20,6 +20,10 @@ struct Accumulator
 {
     std::array<double, Count> ms{};
     std::array<std::uint64_t, Count> calls{};
+    std::uint64_t pipeline_lookups = 0;
+    std::uint64_t pipeline_hits = 0;
+    std::uint64_t descriptor_apply_calls = 0;
+    std::uint64_t descriptor_builder_uses = 0;
     unsigned frames = 0;
     unsigned samples = 0;
     bool sampling = true;
@@ -84,6 +88,9 @@ struct FrameEnd
                 ms(VKSubmit), ms(VKFence), ms(VSync), calls(Transfer), calls(FlushPrim),
                 calls(HWDraw), calls(Texture), calls(TextureUpdate), calls(Invalidate),
                 calls(VKRender), calls(VKApplyState), calls(VKSubmit), calls(VKFence));
+            Console.WriteLnFmt("[GS_VK_FASTPATH] sampled={} pipeline_lookups={} pipeline_hits={} descriptor_apply_calls={} descriptor_builder_uses={}",
+                accum.samples, accum.pipeline_lookups, accum.pipeline_hits,
+                accum.descriptor_apply_calls, accum.descriptor_builder_uses);
             accum = {};
         }
         accum.sampling = (accum.frames % 5) == 0;
