@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2002-2026 PCSX2 Dev Team
 // SPDX-License-Identifier: GPL-3.0+
 
+#include "GS/GSStageDiag.h"
 #include "GS/GSState.h"
 #include "GS/GSDump.h"
 #include "GS/GSGL.h"
@@ -2516,6 +2517,7 @@ void GSState::IncDraw()
 
 void GSState::FlushPrim()
 {
+	GSStageDiag::Scope diag_scope(GSStageDiag::FlushPrim);
 	if (m_index->tail > 0)
 	{
 		GL_REG("FlushPrim ctxt %d", PRIM->CTXT);
@@ -3360,6 +3362,7 @@ template void GSState::Transfer<3>(const u8* mem, u32 size);
 template <int index>
 void GSState::Transfer(const u8* mem, u32 size)
 {
+	GSStageDiag::Scope diag_scope(GSStageDiag::Transfer);
 	const u8* start = mem;
 
 	GIFPath& path = m_path[index];
