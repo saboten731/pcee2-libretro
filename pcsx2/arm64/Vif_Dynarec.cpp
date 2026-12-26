@@ -4,6 +4,7 @@
 
 #include "arm64/Vif_UnpackNEON.h"
 #include "arm64/VifLastBlock.h"
+#include "ArmVUTrial.h"
 #include "arm64/AsmHelpers.h"
 #include "MTVU.h"
 
@@ -543,7 +544,7 @@ _vifT __fi void dVifUnpack(const u8* data, bool isFill)
 	//);
 
 	// Integration gate: keep off until the experimental core option is wired.
-	const bool use_last_block = false;
+	const bool use_last_block = ArmVUTrial::vif_last_cache.load(std::memory_order_relaxed);
 	VifLastBlock& last = s_last_vif_blocks[idx];
 	const nVifBlock* b = use_last_block ? last.Find(block) : nullptr;
 	if (!b)

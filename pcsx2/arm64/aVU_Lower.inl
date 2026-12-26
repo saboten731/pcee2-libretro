@@ -1990,7 +1990,7 @@ static __fi void mVU_XGKICK_DELAY(mV)
 	// of v8-v15). Only omit their spills if no cached VF or needed
 	// temporary remains after the existing writeback/invalidation.
 	// Keep every GPR saved by the original path and the full P/Q register.
-	const bool compact_xgkick_frame = !mVU.regAlloc->hasLiveVFRegisters();
+	const bool compact_xgkick_frame = ArmVUTrial::xgkick_compact.load(std::memory_order_relaxed) && !mVU.regAlloc->hasLiveVFRegisters();
 	constexpr int compact_frame_size = kBakGprBytes + 16;
 	static_assert(kBakGprSave == 16 && compact_frame_size == 144 && (compact_frame_size % 16) == 0);
 	if (compact_xgkick_frame)

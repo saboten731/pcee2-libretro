@@ -31,6 +31,8 @@ restore = extraction("pcsx2/arm64/aVU_Misc.inl", "__fi void mVUrestoreRegs(")
 # Their unused toMemory=false branch references three additional members; mock them.
 cpp = r"""
 #include <array>
+#include <atomic>
+namespace ArmVUTrial { inline std::atomic_bool xgkick_compact{false}; }
 #include <cassert>
 #include <cstdint>
 #include <cstring>
@@ -85,7 +87,8 @@ int main(){
  // Check that the gate rejects a retained mapped VF and an unmapped needed temp,
  // at both end-points of the VF pool. No-map/no-needed and every unneeded
  // cached VF (cleared by existing flush) should qualify for compact.
- for (int idx=0;idx<24;idx++) for(int kind=0;kind<4;kind++){
+ for (int enabled=0;enabled<2;enabled++) for (int idx=0;idx<24;idx++) for(int kind=0;kind<4;kind++){
+  ArmVUTrial::xgkick_compact.store(enabled != 0);
   Alloc a;
   a.xmmMap[idx]={kind==1||kind==3?7:-1,kind==2||kind==3};
   assert(a.hasLiveVFRegisters()==(kind!=0));
@@ -94,12 +97,12 @@ int main(){
   for(int i=0;i<25;i++)m.vf[i]={uint64_t(2000+i),uint64_t(3000+i)};
   auto gp=m.gp;auto vf=m.vf;
   mVU_XGKICK_DELAY(u);
-  bool full=kind==2||kind==3;
+  bool full=!enabled||kind==2||kind==3;
   assert(m.depth==0 && m.peak==(full?528:144) && m.calls==1);
   assert(m.gp==gp && m.vf[24]==vf[24]);
   if(full)assert(m.vf==vf);
  }
- std::cout<<"PASS: 96 gate/emitter cases, exact fallback 528B, compact 144B, all x0-15, full q24, stack aligned\\n";
+ std::cout<<"PASS: 192 gate/emitter cases (OFF/ON), exact fallback 528B, compact 144B, all x0-15, full q24, stack aligned\\n";
 }
 """
 for marker, value in {"QUERY":query,"BACKUP":backup,"RESTORE":restore,"EMITTER":emitter}.items():

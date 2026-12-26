@@ -18,6 +18,7 @@
 // compiled block code is not executed yet — but it is fully emitted for real.
 
 #include "arm64/aVU.h"
+#include "ArmVUTrial.h"
 #include "arm64/aVU_IR.h"
 #include "arm64/aVU_Misc.h" // arch-neutral macro layer (task 7.3)
 
