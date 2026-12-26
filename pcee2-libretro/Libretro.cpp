@@ -51,6 +51,7 @@
 #include "pcsx2/Achievements.h"
 #include "pcsx2/CDVD/CDVDcommon.h"
 #include "pcsx2/Config.h"
+#include "pcsx2/ArmVUTrial.h"
 #include "pcsx2/GS.h"
 #include "pcsx2/GS/GS.h"
 #include "pcsx2/GS/GSExtra.h"
@@ -811,8 +812,18 @@ bool LibretroHost::InitializeConfig()
 	{
 		const std::string ini_path = Path::Combine(EmuFolders::Settings, "PCSX2.ini");
 		INISettingsInterface ini(ini_path);
+		// Reset every content load; these are opt-in test switches, not global game fixes.
+		ArmVUTrial::xgkick_compact.store(false, std::memory_order_relaxed);
+		ArmVUTrial::vif_last_cache.store(false, std::memory_order_relaxed);
 		if (FileSystem::FileExists(ini_path.c_str()) && ini.Load())
 		{
+#if defined(__aarch64__)
+			bool trial_xgkick = false, trial_vif = false;
+			ini.GetBoolValue("EmuCore", "TrialArmXGKickCompact", &trial_xgkick);
+			ini.GetBoolValue("EmuCore", "TrialArmVIFLastCache", &trial_vif);
+			ArmVUTrial::xgkick_compact.store(trial_xgkick, std::memory_order_relaxed);
+			ArmVUTrial::vif_last_cache.store(trial_vif, std::memory_order_relaxed);
+#endif
 			static constexpr const char* merge_sections[] = {
 				"EmuCore",
 				"EmuCore/Speedhacks",
@@ -838,6 +849,8 @@ bool LibretroHost::InitializeConfig()
 		}
 	}
 
+	Console.WriteLnFmt("[ARM_VU_TRIAL] xgkick_compact={} vif_last_cache={}",
+		ArmVUTrial::xgkick_compact.load(std::memory_order_relaxed), ArmVUTrial::vif_last_cache.load(std::memory_order_relaxed));
 	VMManager::Internal::LoadStartupSettings();
 
 	EmuFolders::EnsureFoldersExist();
