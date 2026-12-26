@@ -555,6 +555,18 @@ public:
 			return true;
 	}
 
+	// Unlike checkCachedReg(), this also checks needed temporaries whose
+	// VFreg is -1. Used after flushing caller-saved registers by XGKICK.
+	bool hasLiveVFRegisters() const
+	{
+		for (const microMapXMM& map : xmmMap)
+		{
+			if (map.VFreg >= 0 || map.isNeeded)
+				return true;
+		}
+		return false;
+	}
+
 	bool checkCachedReg(int regId)
 	{
 		if (regId < xmmTotal)

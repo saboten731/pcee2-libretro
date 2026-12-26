@@ -1986,10 +1986,39 @@ static __fi void mVU_XGKICK_DELAY(mV)
 {
 	mVU.regAlloc->flushCallerSavedRegisters();
 
-	mVUbackupRegs(mVU, true, true);
+	// All VF pool registers are caller-saved (including the upper halves
+	// of v8-v15). Only omit their spills if no cached VF or needed
+	// temporary remains after the existing writeback/invalidation.
+	// Keep every GPR saved by the original path and the full P/Q register.
+	const bool compact_xgkick_frame = !mVU.regAlloc->hasLiveVFRegisters();
+	constexpr int compact_frame_size = kBakGprBytes + 16;
+	static_assert(kBakGprSave == 16 && compact_frame_size == 144 && (compact_frame_size % 16) == 0);
+	if (compact_xgkick_frame)
+	{
+		armAsm->Sub(a64::sp, a64::sp, compact_frame_size);
+		for (int i = 0; i < kBakGprSave; i += 2)
+			armAsm->Stp(armXRegister(i), armXRegister(i + 1), a64::MemOperand(a64::sp, i * 8));
+		armAsm->Str(mVU_xmmPQ.Q(), a64::MemOperand(a64::sp, kBakGprBytes));
+	}
+	else
+	{
+		mVUbackupRegs(mVU, true, true);
+	}
+
 	mvuLdr32(RWARG1, &mVU.VIxgkick);
 	armEmitCall(reinterpret_cast<const void*>(&mVU_XGKICK_));
-	mVUrestoreRegs(mVU, true, true);
+
+	if (compact_xgkick_frame)
+	{
+		armAsm->Ldr(mVU_xmmPQ.Q(), a64::MemOperand(a64::sp, kBakGprBytes));
+		for (int i = 0; i < kBakGprSave; i += 2)
+			armAsm->Ldp(armXRegister(i), armXRegister(i + 1), a64::MemOperand(a64::sp, i * 8));
+		armAsm->Add(a64::sp, a64::sp, compact_frame_size);
+	}
+	else
+	{
+		mVUrestoreRegs(mVU, true, true);
+	}
 }
 
 mVUop(mVU_XGKICK)
