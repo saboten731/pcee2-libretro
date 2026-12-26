@@ -9,6 +9,7 @@
 #include "common/Threading.h"
 
 #include "PerformanceMetrics.h"
+#include "SyncDiag.h"
 
 #include "GS.h"
 #include "GS/GSCapture.h"
@@ -20,6 +21,8 @@ namespace PerformanceMetrics
 {
 	static const float UPDATE_INTERVAL = 0.5f;
 
+	static unsigned s_diag_frames = 0, s_diag_presented = 0;
+	static double s_diag_wall_s = 0, s_diag_ee_ms = 0, s_diag_vu_ms = 0, s_diag_gs_ms = 0, s_diag_gpu_ms = 0;
 	static float s_fps = 0.0f;
 	static AvgFPS s_avg_vps;
 	static float s_internal_fps = 0.0f;
@@ -121,6 +124,9 @@ namespace PerformanceMetrics
 
 	void Reset()
 	{
+		s_diag_frames = s_diag_presented = 0;
+		s_diag_wall_s = s_diag_ee_ms = s_diag_vu_ms = s_diag_gs_ms = s_diag_gpu_ms = 0;
+		SyncDiag::Drain();
 		s_frames_since_last_update = 0;
 		s_unskipped_frames_since_last_update = 0;
 		s_gs_framebuffer_blits_since_last_update = 0;
@@ -245,6 +251,26 @@ namespace PerformanceMetrics
 		s_gs_thread_time = static_cast<double>(gs_delta) * time_divider;
 		s_vu_thread_time = static_cast<double>(vu_delta) * time_divider;
 		s_capture_thread_time = static_cast<double>(capture_delta) * time_divider;
+
+		// Existing CPU runtime counters; aggregate update windows to ~120 actual VS.
+		s_diag_frames += s_frames_since_last_update;
+		s_diag_presented += s_unskipped_frames_since_last_update;
+		s_diag_wall_s += time;
+		s_diag_ee_ms += s_cpu_thread_time * s_frames_since_last_update;
+		s_diag_vu_ms += s_vu_thread_time * s_frames_since_last_update;
+		s_diag_gs_ms += s_gs_thread_time * s_frames_since_last_update;
+		if (s_unskipped_frames_since_last_update)
+			s_diag_gpu_ms += s_average_gpu_time * s_unskipped_frames_since_last_update;
+		if (s_diag_frames >= 120)
+		{
+			Console.WriteLnFmt("[SYNC_METRICS] frame={} frames={} vps={:.2f} ee_cpu_ms={:.3f} vu_cpu_ms={:.3f} gs_cpu_ms={:.3f} gpu_ms={:.3f} mtvu={}",
+				s_frame_number, s_diag_frames, s_diag_frames / s_diag_wall_s, s_diag_ee_ms / s_diag_frames,
+				s_diag_vu_ms / s_diag_frames, s_diag_gs_ms / s_diag_frames,
+				s_diag_presented ? s_diag_gpu_ms / s_diag_presented : 0.0, THREAD_VU1 ? 1 : 0);
+			SyncDiag::Drain(s_diag_frames);
+			s_diag_frames = s_diag_presented = 0;
+			s_diag_wall_s = s_diag_ee_ms = s_diag_vu_ms = s_diag_gs_ms = s_diag_gpu_ms = 0;
+		}
 
 		for (GSSWThreadStats& thread : s_gs_sw_threads)
 		{

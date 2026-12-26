@@ -4,6 +4,7 @@
 #include "GS.h"
 #include "Gif_Unit.h"
 #include "MTGS.h"
+#include "SyncDiag.h"
 #include "MTVU.h"
 #include "Host.h"
 #include "IconsFontAwesome.h"
@@ -460,9 +461,11 @@ void MTGS::MainLoop()
 
 				case Command::MTVUGSPacket:
 				{
+					SyncDiag::Scope packet_diag(SyncDiag::GSXGPacket);
 					MTVU_LOG("MTGS - Waiting on semaXGkick!");
 					if (!vu1Thread.semaXGkick.TryWait())
 					{
+						SyncDiag::Scope diag(SyncDiag::GSWaitXGKick, true, true);
 						mtvu_lock.unlock();
 						// Wait for MTVU to complete vu1 program
 						vu1Thread.semaXGkick.Wait();
@@ -470,6 +473,7 @@ void MTGS::MainLoop()
 					}
 					Gif_Path& path = gifUnit.gifPath[GIF_PATH_1];
 					GS_Packet gsPack = path.GetGSPacketMTVU(); // Get vu1 program's xgkick packet(s)
+					packet_diag.amount = gsPack.size;
 					if (gsPack.size)
 						GSgifTransfer((u8*)&path.buffer[gsPack.offset], gsPack.size / 16);
 					path.readAmount.fetch_sub(gsPack.size + gsPack.readAmount, std::memory_order_acq_rel);
@@ -617,6 +621,7 @@ void MTGS::WaitGS(bool syncRegs, bool weakWait, bool isMTVU)
 	if (!IsOpen()) [[unlikely]]
 		return;
 
+	SyncDiag::Scope diag(isMTVU ? (weakWait ? SyncDiag::VUWaitGSWeak : SyncDiag::VUWaitGS) : SyncDiag::EEWaitGS, true, true);
 	Gif_Path& path = gifUnit.gifPath[GIF_PATH_1];
 
 	// Both m_ReadPos and m_WritePos can be relaxed as we only want to test if the queue is empty but

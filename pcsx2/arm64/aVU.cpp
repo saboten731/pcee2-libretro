@@ -26,6 +26,7 @@
 #include "Dmac.h"
 #include "SaveState.h"
 #include "Gif_Unit.h" // gifUnit + GIF_TRANS_XGKICK (XGKICK GIF transfer, aVU_Lower.inl)
+#include "SyncDiag.h"
 #include "Vif.h"      // vif1Regs.stat.VEW (MVU_DIFF shadow global save/restore)
 #include "DebugTools/Debug.h" // disVU1MicroUF/LF (MVU_DIFF disasm)
 #include "common/FPControl.h" // FPControlRegisterBackup (MVU_DIFF interp single-step)

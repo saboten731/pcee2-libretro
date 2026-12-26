@@ -1873,6 +1873,7 @@ mVUop(mVU_XITOP)
 
 void mVU_XGKICK_(u32 addr)
 {
+	SyncDiag::Scope diag(SyncDiag::ArmXGKick);
 	if (g_mvuShadowRun) // DEBUG shadow run: don't transfer to GS (see MVU_DIFF)
 		return;
 	addr = (addr & 0x3ff) * 16;
@@ -1892,6 +1893,7 @@ void mVU_XGKICK_(u32 addr)
 
 void _vuXGKICKTransfermVU(bool flush)
 {
+	SyncDiag::Scope diag(SyncDiag::ArmXGTransfer);
 	if (g_mvuShadowRun) // DEBUG shadow run: don't transfer to GS (see MVU_DIFF)
 		return;
 	while (VU1.xgkickenable && (flush || VU1.xgkickcyclecount >= 2))

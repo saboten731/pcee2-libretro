@@ -4,6 +4,8 @@
 #include "Common.h"
 #include "Gif_Unit.h"
 #include "MTVU.h"
+#include "SyncDiag.h"
+#include <optional>
 #include "VMManager.h"
 #include "Vif_Dynarec.h"
 
@@ -139,6 +141,7 @@ void VU_Thread::ExecuteRingBuffer()
 		while (m_ato_read_pos.load(std::memory_order_relaxed) != GetWritePos())
 		{
 			u32 tag = Read();
+			SyncDiag::Scope other(SyncDiag::VUOther, tag != MTVU_VU_EXECUTE && tag != MTVU_VIF_UNPACK);
 			switch (tag)
 			{
 				case MTVU_VU_EXECUTE:
@@ -151,9 +154,16 @@ void VU_Thread::ExecuteRingBuffer()
 					if (addr != -1)
 						VU1.VI[REG_TPC].UL = addr & 0x7FF;
 					CpuVU1->SetStartPC(VU1.VI[REG_TPC].UL << 3);
-					CpuVU1->Execute(vu1RunCycles);
-					gifUnit.gifPath[GIF_PATH_1].FinishGSPacketMTVU();
-					semaXGkick.Post(); // Tell MTGS a path1 packet is complete
+					{
+						SyncDiag::Scope diag(SyncDiag::VUExec);
+						CpuVU1->Execute(vu1RunCycles);
+						diag.amount = VU1.cycle;
+					}
+					{
+						SyncDiag::Scope diag(SyncDiag::VUFinish);
+						gifUnit.gifPath[GIF_PATH_1].FinishGSPacketMTVU();
+						semaXGkick.Post(); // Tell MTGS a path1 packet is complete
+					}
 					vuCycles[vuCycleIdx].store(VU1.cycle, std::memory_order_release);
 					vuCycleIdx = (vuCycleIdx + 1) & 3;
 					break;
@@ -191,6 +201,8 @@ void VU_Thread::ExecuteRingBuffer()
 					Read(&vif.tag, vif_copy_size);
 					ReadRegs(&vifRegs);
 					u32 size = Read();
+					SyncDiag::Scope diag(SyncDiag::VUUnpack);
+					diag.amount = size;
 					MTVU_Unpack(&buffer[m_read_pos], vifRegs);
 					m_read_pos += size_u32(size);
 					break;
@@ -212,6 +224,7 @@ void VU_Thread::ExecuteRingBuffer()
 // Should only be called by ReserveSpace()
 __ri void VU_Thread::WaitOnSize(s32 size)
 {
+	std::optional<SyncDiag::Scope> diag;
 	for (;;)
 	{
 		s32 readPos = GetReadPos();
@@ -225,6 +238,7 @@ __ri void VU_Thread::WaitOnSize(s32 size)
 		if (readPos > m_write_pos + size + _4kb)
 			break; // Enough free front space
 		{          // Let MTVU run to free up buffer space
+			if (!diag) diag.emplace(SyncDiag::EEReservePressure, true, true);
 			KickStart();
 			// Locking might trigger a full flush of the ring buffer. Yield
 			// will be more aggressive, and only flush the minimal size.
@@ -436,6 +450,7 @@ bool VU_Thread::IsDone()
 void VU_Thread::WaitVU()
 {
 	MTVU_LOG("MTVU - WaitVU!");
+	SyncDiag::Scope diag(SyncDiag::EEWaitVU, true, true);
 	semaEvent.WaitForEmpty();
 }
 
