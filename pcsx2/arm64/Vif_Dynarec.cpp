@@ -543,7 +543,7 @@ _vifT __fi void dVifUnpack(const u8* data, bool isFill)
 	//	doMask >> 4, doMask ? wxsFormat( L"0x%08x", block.mask ).c_str() : L"ignored"
 	//);
 
-	// Integration gate: keep off until the experimental core option is wired.
+	// Only enable this exact-key cache for a content-specific opt-in trial.
 	const bool use_last_block = ArmVUTrial::vif_last_cache.load(std::memory_order_relaxed);
 	VifLastBlock& last = s_last_vif_blocks[idx];
 	const nVifBlock* b = use_last_block ? last.Find(block) : nullptr;
