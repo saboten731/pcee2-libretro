@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0
 
 #include "arm64/Vif_UnpackNEON.h"
+#include "arm64/VifLastBlock.h"
 #include "arm64/AsmHelpers.h"
 #include "MTVU.h"
 
@@ -11,6 +12,9 @@
 #include "common/StringUtil.h"
 
 namespace a64 = vixl::aarch64;
+
+// Same ownership and reset lifecycle as nVif[].vifBlocks.
+static VifLastBlock s_last_vif_blocks[2];
 
 static void mVUmergeRegs(const vixl::aarch64::VRegister& dest, const vixl::aarch64::VRegister& src, int xyzw, bool modXYZW = false, bool canModifySrc = false)
 {
@@ -173,6 +177,7 @@ static void maskedVecWrite(const a64::VRegister& reg, const a64::MemOperand& add
 
 void dVifReset(int idx)
 {
+	s_last_vif_blocks[idx].Reset();
 	nVif[idx].vifBlocks.reset();
 
 	const size_t offset = idx ? HostMemoryMap::VIF1recOffset : HostMemoryMap::VIF0recOffset;
@@ -183,6 +188,7 @@ void dVifReset(int idx)
 
 void dVifRelease(int idx)
 {
+	s_last_vif_blocks[idx].Reset();
 	nVif[idx].vifBlocks.clear();
 }
 
@@ -536,11 +542,18 @@ _vifT __fi void dVifUnpack(const u8* data, bool isFill)
 	//	doMask >> 4, doMask ? wxsFormat( L"0x%08x", block.mask ).c_str() : L"ignored"
 	//);
 
-	// Seach in cache before trying to compile the block
-	nVifBlock* b = v.vifBlocks.find(block);
-	if (!b) [[unlikely]]
+	// Integration gate: keep off until the experimental core option is wired.
+	const bool use_last_block = false;
+	VifLastBlock& last = s_last_vif_blocks[idx];
+	const nVifBlock* b = use_last_block ? last.Find(block) : nullptr;
+	if (!b)
 	{
-		b = dVifCompile<idx>(block, isFill);
+		// Preserve the existing full lookup and compile path on a miss.
+		b = v.vifBlocks.find(block);
+		if (!b) [[unlikely]]
+			b = dVifCompile<idx>(block, isFill);
+		if (use_last_block)
+			last.Remember(*b);
 	}
 
 	{ // Execute the block
