@@ -130,7 +130,7 @@ struct FrameEnd
                     break;
                 const std::string_view path(site.location.file_name());
                 const auto last = path.find_last_of("/\\");
-                const std::string_view filename = last == std::string_view::npos ? path : path.substr(last + 1);
+                const char* filename = path.data() + (last == std::string_view::npos ? 0 : last + 1);
                 pass_total += site.count;
                 Console.WriteLnFmt("[GS_PASS_DIAG] site={}:{} sampled={} count={} per_vs={:.2f}",
                     filename, site.location.line(), accum.samples, site.count, static_cast<double>(site.count) / n);
