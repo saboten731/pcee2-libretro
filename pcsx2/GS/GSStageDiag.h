@@ -7,6 +7,8 @@
 #include <chrono>
 #include <cstdint>
 #include <cstddef>
+#include <source_location>
+#include <string_view>
 
 namespace GSStageDiag
 {
@@ -16,16 +18,53 @@ enum Stage : std::size_t
     VKRender, VKApplyState, VKSubmit, VKFence, VSync, Count
 };
 
+struct PassEndSite
+{
+    std::source_location location{};
+    std::uint64_t count = 0;
+};
+
 struct Accumulator
 {
     std::array<double, Count> ms{};
     std::array<std::uint64_t, Count> calls{};
+    std::array<PassEndSite, 64> pass_end_sites{};
+    std::array<std::uint64_t, 16> target_changes{};
+    std::uint64_t pass_end_overflow = 0;
     unsigned frames = 0;
     unsigned samples = 0;
     bool sampling = true;
 };
 
 inline thread_local Accumulator accum;
+inline void RecordPassEnd(std::source_location loc)
+{
+    if (!accum.sampling)
+        return;
+    for (PassEndSite& site : accum.pass_end_sites)
+    {
+        if (!site.count)
+        {
+            site.location = loc;
+            site.count = 1;
+            return;
+        }
+        if (site.location.line() == loc.line() &&
+            std::string_view(site.location.file_name()) == loc.file_name())
+        {
+            ++site.count;
+            return;
+        }
+    }
+    ++accum.pass_end_overflow;
+}
+
+inline void RecordTargetChange(unsigned mask)
+{
+    if (accum.sampling && mask < accum.target_changes.size())
+        ++accum.target_changes[mask];
+}
+
 struct Scope;
 inline thread_local Scope* current = nullptr;
 
@@ -84,6 +123,25 @@ struct FrameEnd
                 ms(VKSubmit), ms(VKFence), ms(VSync), calls(Transfer), calls(FlushPrim),
                 calls(HWDraw), calls(Texture), calls(TextureUpdate), calls(Invalidate),
                 calls(VKRender), calls(VKApplyState), calls(VKSubmit), calls(VKFence));
+            std::uint64_t pass_total = accum.pass_end_overflow;
+            for (const PassEndSite& site : accum.pass_end_sites)
+            {
+                if (!site.count)
+                    break;
+                const std::string_view path(site.location.file_name());
+                const auto last = path.find_last_of("/\\");
+                const std::string_view filename = last == std::string_view::npos ? path : path.substr(last + 1);
+                pass_total += site.count;
+                Console.WriteLnFmt("[GS_PASS_DIAG] site={}:{} sampled={} count={} per_vs={:.2f}",
+                    filename, site.location.line(), accum.samples, site.count, static_cast<double>(site.count) / n);
+            }
+            Console.WriteLnFmt("[GS_PASS_DIAG] total={} overflow={} sampled={}", pass_total, accum.pass_end_overflow, accum.samples);
+            for (unsigned i = 0; i < accum.target_changes.size(); ++i)
+            {
+                if (accum.target_changes[i])
+                    Console.WriteLnFmt("[GS_PASS_TARGET] mask={} sampled={} count={} per_vs={:.2f}",
+                        i, accum.samples, accum.target_changes[i], static_cast<double>(accum.target_changes[i]) / n);
+            }
             accum = {};
         }
         accum.sampling = (accum.frames % 5) == 0;

@@ -3967,6 +3967,14 @@ void GSDeviceVK::OMSetRenderTargets(
 		m_current_framebuffer == VK_NULL_HANDLE)
 	{
 		// framebuffer change or feedback loop enabled/disabled
+        if (InRenderPass())
+        {
+            const unsigned mask = (m_current_render_target != vkRt ? 1u : 0u) |
+                (m_current_depth_target != vkDs ? 2u : 0u) |
+                (m_current_framebuffer_feedback_loop != feedback_loop ? 4u : 0u) |
+                (m_current_framebuffer == VK_NULL_HANDLE ? 8u : 0u);
+            GSStageDiag::RecordTargetChange(mask);
+        }
 		EndRenderPass();
 
 		if (vkRt)
@@ -6038,10 +6046,11 @@ bool GSDeviceVK::BeginPresentRenderPass(VkRenderPass rp, const GSVector4i& rect,
 	return true;
 }
 
-void GSDeviceVK::EndRenderPass()
+void GSDeviceVK::EndRenderPass(std::source_location loc)
 {
 	if (m_current_render_pass == VK_NULL_HANDLE)
 		return;
+    GSStageDiag::RecordPassEnd(loc);
 
 	m_current_render_pass = VK_NULL_HANDLE;
 	g_perfmon.Put(GSPerfMon::RenderPasses, 1);
